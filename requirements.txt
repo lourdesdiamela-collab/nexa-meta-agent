@@ -1,0 +1,56 @@
+# ============================================================
+# NEXA Meta Ads Agent — Dependencias
+# Python 3.11+
+# ============================================================
+
+# IA — Anthropic Claude Opus
+anthropic==0.40.0
+
+# Meta Ads API
+facebook-business==19.0.3
+
+# Bot de Telegram
+python-telegram-bot==20.8
+
+# Scheduler de tareas automáticas
+APScheduler==3.10.4
+
+# Web framework (para webhook en producción)
+fastapi==0.115.4
+uvicorn[standard]==0.32.0
+
+# Base de datos y ORM
+SQLAlchemy==2.0.36
+alembic==1.14.0
+
+# PostgreSQL driver (para Railway en producción)
+psycopg2-binary==2.9.10
+
+# Encriptación de credenciales
+cryptography==43.0.3
+
+# HTTP client
+httpx==0.26.0
+requests==2.32.3
+
+# Variables de entorno
+python-dotenv==1.0.1
+
+# Validación de datos
+pydantic==2.10.3
+pydantic-settings==2.6.1
+
+# Utilidades de fecha y hora
+pytz==2024.2
+
+# Testing
+pytest==8.3.4
+pytest-asyncio==0.24.0
+pytest-mock==3.14.0
+respx==0.21.1
+
+# Logging mejorado
+rich==13.9.4
+
+# Reintentos automáticos
+tenacity==9.0.0

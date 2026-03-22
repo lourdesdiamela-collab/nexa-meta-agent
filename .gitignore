@@ -1,0 +1,39 @@
+# Entorno virtual
+venv/
+.venv/
+env/
+.env
+
+# Base de datos SQLite
+*.db
+*.db-shm
+*.db-wal
+
+# Archivos de caché de Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyc
+
+# Logs
+*.log
+logs/
+
+# Archivos de IDE
+.vscode/
+.idea/
+*.swp
+
+# Sistema operativo
+.DS_Store
+Thumbs.db
+
+# Tests
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Build
+dist/
+build/
+*.egg-info/
