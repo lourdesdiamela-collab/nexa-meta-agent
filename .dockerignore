@@ -1,0 +1,38 @@
+# Control de versiones
+.git
+.gitignore
+
+# Entorno Python
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+.Python
+.venv
+venv
+env
+
+# Variables de entorno (se inyectan en runtime)
+.env
+
+# Base de datos local (se usa volumen en Docker)
+*.db
+*.db-shm
+*.db-wal
+
+# Tests
+tests
+pytest.ini
+tests.bat
+*.log
+
+# Docs y scripts de desarrollo
+README.md
+SETUP.md
+*.bat
+Procfile
+railway.json
+
+# IDEs
+.vscode
+.idea

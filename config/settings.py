@@ -10,7 +10,8 @@ from pydantic import field_validator, model_validator
 from dotenv import load_dotenv
 
 # Cargar .env desde la raíz del proyecto
-load_dotenv(Path(__file__).parent.parent / ".env")
+# override=True: el .env siempre gana sobre variables de entorno del sistema vacías
+load_dotenv(Path(__file__).parent.parent / ".env", override=True)
 
 
 class Settings(BaseSettings):
