@@ -1,5 +1,5 @@
 """
-oauth_helper.py — Obtiene META_ACCESS_TOKEN y META_AD_ACCOUNT_ID via OAuth 2.0
+oauth_helper.py -- Obtiene META_ACCESS_TOKEN via OAuth 2.0 (localhost callback)
 Uso: python oauth_helper.py
 """
 
@@ -8,120 +8,74 @@ import threading
 import webbrowser
 import urllib.parse
 import urllib.request
+import urllib.error
 import json
-import os
 import re
 import sys
 from pathlib import Path
 
-# ── Configuración ────────────────────────────────────────────────────────────
-APP_ID = "2049934992400396"
-REDIRECT_URI = "http://localhost:8888/callback"
-SCOPES = "ads_management,ads_read"
-PORT = 8888
 ENV_FILE = Path(__file__).parent / ".env"
 
-# ── Estado compartido entre threads ──────────────────────────────────────────
+# Load from .env
+_env = {}
+if ENV_FILE.exists():
+    for line in ENV_FILE.read_text(encoding="utf-8").splitlines():
+        if "=" in line and not line.startswith("#"):
+            k, _, v = line.partition("=")
+            _env[k.strip()] = v.strip()
+
+APP_ID = _env.get("META_APP_ID", "")
+REDIRECT_URI = "http://localhost:8888/callback"
+SCOPES = "ads_management,ads_read"
+
 received_token = None
 server_should_stop = threading.Event()
-
-# ── HTML de la página callback ────────────────────────────────────────────────
-CALLBACK_HTML = """<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"><title>Nexa — Autorización Meta</title>
-<style>
-  body { font-family: sans-serif; display:flex; align-items:center;
-         justify-content:center; height:100vh; margin:0; background:#f0f2f5; }
-  .box { background:#fff; padding:2rem 3rem; border-radius:12px;
-         box-shadow:0 2px 12px rgba(0,0,0,.15); text-align:center; }
-  h2 { color:#1877f2; margin-bottom:.5rem; }
-  p  { color:#555; }
-</style>
-</head>
-<body>
-<div class="box">
-  <h2>Nexa Meta Ads</h2>
-  <p id="msg">Procesando autorización...</p>
-</div>
-<script>
-(function() {
-  var hash = window.location.hash;
-  var params = {};
-  hash.replace(/^#/, '').split('&').forEach(function(part) {
-    var kv = part.split('=');
-    params[decodeURIComponent(kv[0])] = decodeURIComponent(kv[1] || '');
-  });
-
-  if (params.access_token) {
-    fetch('/token', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({access_token: params.access_token})
-    }).then(function() {
-      document.getElementById('msg').textContent =
-        '✅ Token recibido. Podés cerrar esta pestaña.';
-    });
-  } else if (params.error) {
-    document.getElementById('msg').textContent =
-      '❌ Error: ' + (params.error_description || params.error);
-    fetch('/token', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({error: params.error_description || params.error})
-    });
-  } else {
-    document.getElementById('msg').textContent =
-      '⚠️ No se recibió token. Verificá los permisos e intentá de nuevo.';
-  }
-})();
-</script>
-</body>
-</html>"""
 
 
 class OAuthHandler(http.server.BaseHTTPRequestHandler):
     def log_message(self, format, *args):
-        pass  # silenciar logs HTTP
+        pass  # silence server logs
 
     def do_GET(self):
+        global received_token
         if self.path.startswith("/callback"):
+            # Token comes in the URL fragment (implicit flow) -- served via JS
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.end_headers()
-            self.wfile.write(CALLBACK_HTML.encode("utf-8"))
-        else:
-            self.send_response(404)
-            self.end_headers()
-
-    def do_POST(self):
-        global received_token
-        if self.path == "/token":
-            length = int(self.headers.get("Content-Length", 0))
-            body = self.rfile.read(length)
-            data = json.loads(body)
-            received_token = data.get("access_token")
+            html = """<!DOCTYPE html><html><body>
+<script>
+var params = {};
+var hash = window.location.hash.substring(1);
+hash.split('&').forEach(function(p) { var kv = p.split('='); params[kv[0]] = decodeURIComponent(kv[1]||''); });
+if (params.access_token) {
+  fetch('/save?token=' + encodeURIComponent(params.access_token))
+    .then(function() { document.body.innerText = 'Token recibido. Podes cerrar esta pestana.'; });
+} else {
+  document.body.innerText = 'Error: ' + (params.error_description || params.error || 'No se recibio token');
+}
+</script>
+<p>Procesando...</p>
+</body></html>"""
+            self.wfile.write(html.encode("utf-8"))
+        elif self.path.startswith("/save"):
+            parsed = urllib.parse.urlparse(self.path)
+            qs = urllib.parse.parse_qs(parsed.query)
+            token = qs.get("token", [""])[0]
+            if token:
+                received_token = token
+                server_should_stop.set()
             self.send_response(200)
             self.end_headers()
-            self.wfile.write(b"OK")
-            server_should_stop.set()
+            self.wfile.write(b"ok")
         else:
             self.send_response(404)
             self.end_headers()
-
-
-def build_oauth_url():
-    params = urllib.parse.urlencode({
-        "client_id": APP_ID,
-        "redirect_uri": REDIRECT_URI,
-        "scope": SCOPES,
-        "response_type": "token",
-    })
-    return f"https://www.facebook.com/dialog/oauth?{params}"
 
 
 def get_ad_accounts(token):
     url = (
-        f"https://graph.facebook.com/me/adaccounts"
+        "https://graph.facebook.com/me/adaccounts"
         f"?fields=id,name,account_status&access_token={token}"
     )
     with urllib.request.urlopen(url, timeout=15) as resp:
@@ -134,79 +88,91 @@ def update_env(key, value):
     replacement = rf"\g<1>{value}"
     new_text = re.sub(pattern, replacement, text, flags=re.MULTILINE)
     if new_text == text:
-        # La clave no existe, agregarla al final
         new_text = text.rstrip("\n") + f"\n{key}={value}\n"
     ENV_FILE.write_text(new_text, encoding="utf-8")
-    print(f"  ✔  {key} guardado en .env")
+    print(f"  [OK] {key} guardado en .env")
 
 
 def main():
-    print("\n=== Nexa Meta Ads — OAuth Helper ===\n")
+    print("\n=== Nexa Meta Ads - OAuth Helper ===\n")
 
-    # Iniciar servidor
-    server = http.server.HTTPServer(("127.0.0.1", PORT), OAuthHandler)
-    t = threading.Thread(target=server.serve_forever, daemon=True)
-    t.start()
-    print(f"Servidor escuchando en http://localhost:{PORT}")
+    if not APP_ID:
+        print("ERROR: META_APP_ID no encontrado en .env")
+        sys.exit(1)
 
-    # Abrir navegador
-    url = build_oauth_url()
-    print(f"Abriendo navegador para autorización Meta...\n  {url}\n")
+    server = http.server.HTTPServer(("localhost", 8888), OAuthHandler)
+    thread = threading.Thread(target=server.serve_forever)
+    thread.daemon = True
+    thread.start()
+
+    print("Servidor escuchando en http://localhost:8888")
+
+    url = (
+        f"https://www.facebook.com/dialog/oauth"
+        f"?client_id={APP_ID}"
+        f"&redirect_uri={urllib.parse.quote(REDIRECT_URI, safe='')}"
+        f"&scope={urllib.parse.quote(SCOPES, safe='')}"
+        f"&response_type=token"
+    )
+
+    print("Abriendo navegador para autorizacion Meta...")
+    print(f"  {url}")
+
     webbrowser.open(url)
-
-    print("Esperando que el usuario autorice en el navegador...")
-    server_should_stop.wait(timeout=300)  # 5 min de timeout
+    print("\nEsperando que el usuario autorice en el navegador...")
+    server_should_stop.wait(timeout=300)
 
     server.shutdown()
 
     if not received_token:
-        print("\n❌ No se recibió token (timeout o error). Abortando.")
+        print("\n[ERROR] No se recibio token (timeout o error). Abortando.")
         sys.exit(1)
 
-    print(f"\n✅ Token recibido:\n  {received_token[:40]}...\n")
+    print(f"\n[OK] Token recibido:\n  {received_token[:40]}...\n")
 
-    # Obtener Ad Accounts
+    # Get Ad Accounts
     print("Obteniendo Ad Accounts asociados a la cuenta...")
     try:
         data = get_ad_accounts(received_token)
+        accounts = data.get("data", [])
     except Exception as e:
-        print(f"❌ Error al consultar ad accounts: {e}")
-        sys.exit(1)
-
-    accounts = data.get("data", [])
-    if not accounts:
-        print("⚠️  No se encontraron Ad Accounts. Guardando solo el token.")
+        print(f"[WARN] Error al consultar ad accounts: {e}")
+        print("[WARN] Guardando token de todas formas.")
         update_env("META_ACCESS_TOKEN", received_token)
-        print("\nAgregá META_AD_ACCOUNT_ID manualmente al .env")
+        print("\nAgrega META_AD_ACCOUNT_ID manualmente al .env")
+        sys.exit(0)
+
+    if not accounts:
+        print("[WARN] No se encontraron Ad Accounts. Guardando solo el token.")
+        update_env("META_ACCESS_TOKEN", received_token)
+        print("\nAgrega META_AD_ACCOUNT_ID manualmente al .env")
         sys.exit(0)
 
     print("\nAd Accounts encontrados:")
     for i, acc in enumerate(accounts):
         status = "activa" if acc.get("account_status") == 1 else "inactiva"
-        print(f"  [{i}] {acc['id']}  —  {acc['name']}  ({status})")
+        print(f"  [{i}] {acc['id']}  --  {acc['name']}  ({status})")
 
-    # Seleccionar cuenta
     if len(accounts) == 1:
         selected = accounts[0]
-        print(f"\nSe usará la única cuenta disponible: {selected['id']}")
+        print(f"\nSe usara la unica cuenta disponible: {selected['id']}")
     else:
         while True:
             try:
-                idx = int(input("\n¿Cuál cuenta usar? Ingresá el número: "))
+                idx = int(input("\n?Cual cuenta usar? Ingresa el numero: "))
                 selected = accounts[idx]
                 break
             except (ValueError, IndexError):
-                print("Número inválido, intentá de nuevo.")
+                print("Numero invalido, intenta de nuevo.")
 
-    ad_account_id = selected["id"]  # ya viene como "act_XXXXXXX"
+    ad_account_id = selected["id"]
     print(f"\nAd Account seleccionado: {ad_account_id}")
 
-    # Guardar en .env
     print("\nGuardando credenciales en .env...")
     update_env("META_ACCESS_TOKEN", received_token)
     update_env("META_AD_ACCOUNT_ID", ad_account_id)
 
-    print("\n🎉 Listo. Ahora podés correr: python main_local.py\n")
+    print("\n[LISTO] Ahora podes correr: python main_local.py\n")
 
 
 if __name__ == "__main__":

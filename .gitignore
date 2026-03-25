@@ -37,3 +37,10 @@ htmlcov/
 dist/
 build/
 *.egg-info/
+
+# Runtime / lock files
+bot.pid
+watchdog.lock
+
+# Claude Code worktrees (transient)
+.claude/worktrees/

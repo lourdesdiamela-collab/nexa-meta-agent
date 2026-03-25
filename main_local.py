@@ -12,12 +12,15 @@ Requisitos previos:
     3. Instalar dependencias: pip install -r requirements.txt
 """
 import asyncio
+import socket
 import sys
+import time
 from pathlib import Path
 
 # Asegurar que el directorio raíz del proyecto está en el path
 sys.path.insert(0, str(Path(__file__).parent))
 
+from telegram.error import Conflict
 from telegram.ext import Application
 
 from config.settings import settings
@@ -70,6 +73,16 @@ async def main():
 
     # 4. Crear la aplicación de Telegram
     app = Application.builder().token(settings.telegram_bot_token).build()
+
+    # 4b. Error handler: si hay Conflict, forzar salida del proceso
+    async def _conflict_error_handler(update, context):
+        from telegram.error import Conflict as _Conflict
+        if isinstance(context.error, _Conflict):
+            logger.error("⚡ Conflict detectado — otra instancia activa. Saliendo...")
+            import os
+            os._exit(1)  # Fuerza la salida del proceso para que el watchdog reinicie limpio
+
+    app.add_error_handler(_conflict_error_handler)
 
     # 5. Inicializar ActionExecutor (necesita el bot para notificaciones)
     action_executor = ActionExecutor(
@@ -137,11 +150,44 @@ async def main():
             logger.info("✅ Agente detenido limpiamente")
 
 
-if __name__ == "__main__":
+def _acquire_singleton_lock(port: int = 47891):
+    """Intenta bindear un socket local para garantizar una sola instancia."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 0)
     try:
-        asyncio.run(main())
-    except KeyboardInterrupt:
-        logger.info("Agente detenido por el usuario")
-    except Exception as e:
-        logger.error(f"Error fatal al iniciar el agente: {e}", exc_info=True)
-        sys.exit(1)
+        sock.bind(("127.0.0.1", port))
+        return sock  # Mantener referencia para que el puerto quede ocupado
+    except OSError:
+        sock.close()
+        return None
+
+
+if __name__ == "__main__":
+    _singleton = _acquire_singleton_lock()
+    if _singleton is None:
+        print("[NEXA] Otra instancia ya está corriendo. Saliendo.")
+        sys.exit(0)
+
+    MAX_CONFLICT_RETRIES = 10
+    conflict_retries = 0
+    while True:
+        try:
+            asyncio.run(main())
+            break  # Salida limpia
+        except KeyboardInterrupt:
+            logger.info("Agente detenido por el usuario")
+            break
+        except Conflict as e:
+            conflict_retries += 1
+            wait = min(30, 5 * conflict_retries)
+            logger.warning(
+                f"Conflicto de Telegram (otra instancia activa). "
+                f"Reintento {conflict_retries}/{MAX_CONFLICT_RETRIES} en {wait}s..."
+            )
+            if conflict_retries >= MAX_CONFLICT_RETRIES:
+                logger.error("Demasiados conflictos de Telegram. Abortando.")
+                sys.exit(1)
+            time.sleep(wait)
+        except Exception as e:
+            logger.error(f"Error fatal al iniciar el agente: {e}", exc_info=True)
+            sys.exit(1)
