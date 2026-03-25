@@ -36,3 +36,11 @@ railway.json
 # IDEs
 .vscode
 .idea
+
+# Runtime artifacts
+*.pid
+*.lock
+
+# Claude Code internals
+.claude/
+.claude
