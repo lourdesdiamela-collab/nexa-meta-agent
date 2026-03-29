@@ -1,0 +1,59 @@
+services:
+  - type: web
+    name: nexa-meta-agent
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: python main.py
+    envVars:
+      - key: PORT
+        value: 8000
+
+      # ---- Webhook (Render asigna la URL automáticamente) ----
+      # Completar con la URL del servicio una vez creado en Render:
+      # https://nexa-meta-agent.onrender.com
+      - key: WEBHOOK_URL
+        sync: false
+
+      # ---- Entorno ----
+      - key: ENVIRONMENT
+        value: production
+      - key: DRY_RUN
+        value: "true"
+
+      # ---- Anthropic ----
+      - key: ANTHROPIC_API_KEY
+        sync: false
+
+      # ---- Telegram ----
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_CHAT_ID
+        sync: false
+
+      # ---- Meta Ads API ----
+      - key: META_ACCESS_TOKEN
+        sync: false
+      - key: META_AD_ACCOUNT_ID
+        sync: false
+      - key: META_APP_ID
+        sync: false
+      - key: META_APP_SECRET
+        sync: false
+
+      # ---- Base de datos (agregar un PostgreSQL en Render y copiar la URL) ----
+      - key: DATABASE_URL
+        sync: false
+
+      # ---- Seguridad ----
+      - key: ENCRYPTION_KEY
+        sync: false
+
+      # ---- Configuración del agente ----
+      - key: MAX_DAILY_SPEND_USD
+        value: "10"
+      - key: CHECK_INTERVAL_HOURS
+        value: "2"
+      - key: REPORT_TIME
+        value: "08:00"
+      - key: TIMEZONE
+        value: America/Argentina/Buenos_Aires
